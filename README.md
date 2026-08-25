@@ -18,9 +18,10 @@
 
 ## 1. 기술 스택
 
-- Python 3.9+
+- Python 3.13
 - Flask
 - python-dotenv
+- lxml (발행본 HTML 정규화)
 
 ## 2. 폴더 구조
 
@@ -32,15 +33,19 @@
       routes.py
       services.py
       models.py                   # Article + 파일 영속 InMemoryStore
+      draft_store.py              # 발행본 편집 내용 보존
       templates/
   core/                           # 공통 기반
     config.py                     # 설정(Slack/OpenAI/ArticleFetch/RealData)
     common.py                     # 로깅·에러 핸들러
+    categories.py                 # 카테고리 SSOT
+    groupware_style.py            # 그룹웨어 게시판 마크업 실측값 SSOT
   shared/                         # 재사용 모듈
     ai/                           # AI 클라이언트
       openai_client.py
     integrations/                 # 외부 연동
-      slack.py
+      clipboard.py                # 카테고리별 정리 텍스트/HTML 생성
+      html_normalizer.py          # 에디터 HTML → 그룹웨어 HTML 정규화
     news/                         # 기사 본문 추출
       article_content_extractor.py
   modules/                        # 레거시 (점진 정리 중)
@@ -51,11 +56,15 @@
     base.html
     index.html
     review.html
+    publish.html                  # 발행본 편집(Quill 에디터)
     settings.html
   static/
     css/
+    vendor/quill/                 # Quill 2.0.3 (BSD-3-Clause, self-host)
   data/
     keywords.json                 # 키워드/카테고리 설정
+    articles.json                 # 수집/검토 상태 (런타임, git 제외)
+    publish_draft.json            # 발행본 편집 내용 (런타임, git 제외)
   .env.sample
   .gitignore
   requirements.txt
@@ -70,8 +79,8 @@
 아래 순서대로 실행합니다.
 
 ```bash
-# 1) 가상환경 생성 및 활성화
-python3 -m venv venv
+# 1) 가상환경 생성 및 활성화 (반드시 3.13 — lxml/trafilatura가 3.13 기준으로 설치됨)
+python3.13 -m venv venv
 source venv/bin/activate
 
 # 2) 의존성 설치
@@ -127,8 +136,8 @@ flask --app app run --host=0.0.0.0 --port 5001
   ```powershell
   Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
   ```
-- Python이 설치되어 있지 않은 경우: [Python 공식 사이트](https://www.python.org/downloads/)에서 Python 3.9 이상을 다운로드하여 설치하세요.
-- `python` 명령어가 인식되지 않는 경우: 설치 시 "Add Python to PATH" 옵션을 선택했는지 확인하거나, 전체 경로를 사용하세요 (예: `C:\Python39\python.exe`).
+- Python이 설치되어 있지 않은 경우: [Python 공식 사이트](https://www.python.org/downloads/)에서 Python 3.13을 다운로드하여 설치하세요.
+- `python` 명령어가 인식되지 않는 경우: 설치 시 "Add Python to PATH" 옵션을 선택했는지 확인하거나, 전체 경로를 사용하세요 (예: `C:\Python313\python.exe`).
 
 브라우저에서 `http://127.0.0.1:5001` 접속 후 초기 페이지가 보이면 성공입니다.
 
@@ -155,9 +164,13 @@ flask --app app run --host=0.0.0.0 --port 5001
 ### 뉴스 클리핑 (`/news/*`)
 
 - `GET /news/review` 뉴스 클리핑 검토 페이지
+- `GET /news/publish` 발행본 편집 페이지(에디터)
 - `GET /news/settings` 뉴스 클리핑 설정 페이지
 - `POST /news/api/collect` 뉴스 수집
 - `POST /news/api/summarize` 기사 요약
+- `POST /news/api/publish/normalize` 편집 결과를 그룹웨어 붙여넣기용 HTML로 정규화
+- `POST /news/api/publish/save` 발행본 편집 내용 저장
+- `POST /news/api/publish/reset` 편집 내용을 버리고 원본으로 초기화
 - `GET /news/api/clipboard` 그룹웨어 게시판 복붙용 정리 텍스트(plain/html)
 - `GET /news/api/review/list` 뉴스 목록 조회
 - `POST /news/api/review/select` 뉴스 선택/해제
@@ -188,12 +201,15 @@ curl -X POST http://127.0.0.1:5001/news/api/summarize
 
 ```bash
 # 가상환경 생성/활성화/비활성화
-python3 -m venv venv
+python3.13 -m venv venv
 source venv/bin/activate
 deactivate
 
 # 의존성 설치
 pip install -r requirements.txt
+
+# 테스트 실행 (tests/__init__.py 가 있어야 discover 가 동작한다)
+python -m unittest discover -s tests -t .
 
 # 서버 실행 (포그라운드/백그라운드)
 flask --app app run --host=0.0.0.0 --port 5001
@@ -338,16 +354,18 @@ taskkill /PID <PID번호> /F
 
 - 2025-10-16: 목차/치트시트 추가, 요구/설계 문서 인용 및 설계 기준 요약 섹션 정리
 - 2026-06-18: 카테고리 5개 개편·수동 분류 전환, 슬랙 발송 제거 및 그룹웨어 복붙으로 대체
+- 2026-08-25: 발행본 편집 화면(`/news/publish`) 도입 — Quill 에디터 self-host, 그룹웨어용 HTML 정규화, 편집본 저장. Python 3.13 통일
 
 ---
 
 ## 12. 운영 체크리스트 (일일)
 
-- [ ] 09:00 수집 실행(`/review` → "뉴스 수집")
+- [ ] 09:00 수집 실행(`/news/review` → "뉴스 수집")
 - [ ] 자동 분류/중복 제거 결과 확인
-- [ ] 불필요 기사 삭제 및 발송 대상 선택
-- [ ] 필요한 기사 요약 실행("뉴스 요약하기")
-- [ ] "복사하기"로 정리 내용 확인(미리보기)
+- [ ] 불필요 기사 삭제 및 발행 대상 선택
+- [ ] 필요한 기사 요약 실행("뉴스 요약")
+- [ ] "발행본 만들기"로 편집 화면 이동 → 형광펜·문구 다듬기
+- [ ] "복사용으로 변환 후 선택" → Ctrl/Cmd+C
 - [ ] 그룹웨어 게시판 붙여넣기·게시 완료 확인(9~10시 목표)
 
 ## 13. 2단계 백로그 (요약)
@@ -359,11 +377,21 @@ taskkill /PID <PID번호> /F
 
 ---
 
-## 14. 그룹웨어 게시판 복붙 사용
+## 14. 그룹웨어 게시판 발행
 
 1. `/news/review`에서 뉴스를 수집하고, 6개 카테고리(그룹사 / 유통·F&B·급식 / 플랫폼·테크 / 경쟁사·복지·HR 트렌드 / 시장·소비 트렌드 / 읽을거리)로 드래그해 분류한 뒤 요약합니다.
-2. **"복사하기"** 버튼을 누르면 카테고리별로 정리된 내용이 클립보드에 복사됩니다(`GET /news/api/clipboard`가 `plain`/`html` 제공).
-3. 그룹웨어 게시판 작성 화면에 붙여넣습니다.
+2. **"발행본 만들기"** 를 누르면 `/news/publish`에 카테고리별로 정리된 내용이 **에디터에 채워진 상태**로 열립니다.
+3. 형광펜(2색)·굵게·문구 수정으로 발행본을 다듬습니다.
+4. **"복사용으로 변환 후 선택"** 을 누르면 우측에 그룹웨어용으로 정규화된 결과가 나오고 자동 선택됩니다. `Ctrl/Cmd+C`로 복사하세요.
+5. 그룹웨어 게시판 작성 화면에 붙여넣습니다(`편집` 탭 = 미리보기 복사, `HTML` 탭 = HTML 소스 복사).
 
-- 브라우저 클립보드 API는 HTTPS 또는 localhost에서만 동작하므로, 사내망 HTTP 접속 시 화면 하단 미리보기에서 직접 복사(Ctrl/Cmd+C)하세요.
+### 설계 메모
+
+- **복사 방식**: 브라우저 클립보드 API는 HTTPS 또는 localhost에서만 동작해 사내망 HTTP 접속에서는 쓸 수 없다. 그래서 "출력 영역 선택 → 사용자가 Ctrl+C"를 정상 경로로 삼는다. Selection API는 Secure Context를 요구하지 않아 어느 환경에서도 동작하고, deprecated된 `execCommand`에 의존하지 않는다.
+- **정규화가 필요한 이유**: Quill은 불릿 목록도 `<ol>`로 내보내고, `<li>`마다 `<span class="ql-ui">`를 끼우며, 중첩 목록을 `ql-indent-N` 클래스로 평면화한다. 그대로 붙여넣으면 글머리 기호가 번호로 바뀌고 들여쓰기가 사라진다. `shared/integrations/html_normalizer.py`가 이를 되돌린다.
+- **구분선·푸터·본문 글자 크기**: 담당자가 편집할 대상이 아니고 Quill이 다루지도 못하는 서식이라(divider 포맷 없음, size 포맷은 값이 제한적) 에디터가 아닌 정규화 단계에서 붙인다.
+- **그룹웨어 마크업 실측값**: 형광펜 색·구분선 스타일·글자 크기는 추측하지 않고, 담당자가 그룹웨어 에디터로 만든 게시물의 HTML 소스에서 확보해 `core/groupware_style.py`에 모아 두었다. 그룹웨어 서식이 바뀌면 게시물 소스를 다시 떠서 이 파일만 고치면 된다.
+- **편집 옵션**: 형광펜(8색 팔레트, 첫 색이 실측값)·글자색·굵게/기울임/밑줄/취소선·링크·글머리/번호 목록·들여쓰기·서식 지우기·실행취소/다시실행. 글꼴·글자 크기·정렬·표·이미지는 **의도적으로 제외**한다 — 앱에서 만들 수 있는 서식이 많을수록 그룹웨어에서 깨지는 조합이 나올 확률도 올라간다. 특히 글자 크기는 정규화가 본문에 11pt를 자동으로 입히므로 개별 지정과 충돌한다.
+- **편집 화면 글꼴**: 그룹웨어 에디터 기본값(Noto Sans / 11pt / 줄간격 140%)에 맞춰, 화면에서 본 분량·줄바꿈이 실제 게시물과 비슷하도록 했다. 글꼴은 화면 표시용일 뿐 생성하는 HTML에는 넣지 않는다(게시판 기본값이라 실제 게시물에도 인라인 스타일이 없다).
+- **편집본 저장**: `저장`을 누르면 `data/publish_draft.json`에 남아 새로고침·재시작 후에도 이어서 작업할 수 있다. 검토 화면에서 기사를 더 선택해도 편집본은 자동 갱신되지 않으며(편집 내용 보호), 갱신하려면 `원본으로 초기화`를 눌러야 한다.
 - 카테고리 정의·이모지는 `core/categories.py` 한 곳에서 관리합니다.

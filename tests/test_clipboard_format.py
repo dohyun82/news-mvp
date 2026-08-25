@@ -42,6 +42,26 @@ class TestClipboardFormat(unittest.TestCase):
         self.assertIn('<a href="http://x"><strong>제목</strong></a>', html)
         self.assertIn("<ul><li>요약본</li></ul>", html)
 
+    def test_multiline_summary_joins_into_one_item(self):
+        """요약이 여러 줄로 와도 항목(불릿) 하나에 이어 담는다(그룹웨어 게시물 형태)."""
+        arts = [
+            {
+                "title": "제목",
+                "url": "http://x",
+                "category": "그룹사",
+                "summary": "첫 줄\n둘째 줄",
+            }
+        ]
+        self.assertIn("<ul><li>첫 줄 둘째 줄</li></ul>", format_clipboard_html(arts))
+        self.assertIn("○ 첫 줄 둘째 줄", format_clipboard_text(arts))
+
+    def test_footer_can_be_excluded_for_editor(self):
+        """발행 에디터에 주입할 때는 푸터를 빼고 정규화 단계에서 붙인다."""
+        arts = [{"title": "제목", "url": "http://x", "category": "그룹사"}]
+        self.assertNotIn(
+            CLIPBOARD_FOOTER, format_clipboard_html(arts, include_footer=False)
+        )
+
     def test_footer_present(self):
         arts = [{"title": "제목", "url": "http://x", "category": "그룹사"}]
         self.assertIn(CLIPBOARD_FOOTER, format_clipboard_text(arts))

@@ -13,10 +13,23 @@ from flask import jsonify, render_template, request
 
 from . import news_bp
 from core.categories import is_valid_category, categories_with_meta, NEWS_CATEGORIES
+from core.groupware_style import (
+    BODY_FONT_STACK,
+    BODY_LINE_HEIGHT,
+    FONT_FAMILIES,
+    FONT_FAMILY_DEFAULT,
+    FONT_SIZE_DEFAULT,
+    FONT_SIZES,
+    HIGHLIGHT_COLORS,
+    LINE_HEIGHTS,
+    TEXT_COLORS,
+)
+from .draft_store import draft_store
 from .models import store
 from .services import collect_news, get_keyword_settings, save_keyword_settings
 from shared.ai.openai_client import get_summary_from_openai
 from shared.integrations.clipboard import format_clipboard_text, format_clipboard_html
+from shared.integrations.html_normalizer import normalize_editor_html
 from shared.news.article_content_extractor import extract_article_content
 
 
@@ -82,13 +95,66 @@ def summarize_news_route():
 
 @news_bp.route('/api/clipboard', methods=['GET'])
 def clipboard_route():
-    """선택된 뉴스를 그룹웨어 게시판 복붙용 텍스트/HTML로 반환."""
+    """선택된 뉴스를 그룹웨어 게시판 복붙용 텍스트/HTML로 반환.
+
+    발행 화면(/news/publish)을 거치지 않는 기존 복사 경로를 위해 유지한다.
+    """
     selected = store.get_selected()
     return jsonify({
         "plain": format_clipboard_text(selected),
         "html": format_clipboard_html(selected),
         "count": len(selected),
     })
+
+
+# 발행본 편집 APIs
+def _build_publish_html() -> str:
+    """발행 화면에 채울 HTML.
+
+    저장된 편집본이 있으면 그것을 우선한다. 검토 화면에서 기사를 더 선택하거나
+    요약을 다시 돌려도 편집본은 자동 갱신되지 않는다 — 담당자의 편집 내용을
+    말없이 덮어쓰지 않기 위해서다. 갱신하려면 '원본으로 초기화'를 눌러야 한다.
+
+    푸터는 여기서 빼고 normalize 단계에서 붙인다. 담당자가 편집 중 실수로
+    지우는 것을 막기 위해서다.
+    """
+    draft = draft_store.get()
+    if draft:
+        return draft
+    return format_clipboard_html(store.get_selected(), include_footer=False)
+
+
+@news_bp.route('/api/publish/normalize', methods=['POST'])
+def publish_normalize_route():
+    """편집 결과를 그룹웨어 붙여넣기용 HTML로 정규화한다.
+
+    text/plain은 반환하지 않는다. 복사는 화면에서 출력 영역을 선택하고 사용자가
+    Ctrl+C를 누르는 방식이라 브라우저가 plain을 함께 만들어 준다. 서버가 따로
+    만들면 실제 복사되는 내용과 어긋날 수 있다.
+    """
+    data = request.get_json(silent=True) or {}
+    html = data.get("html")
+    if not isinstance(html, str):
+        return jsonify({"error": "html is required"}), 400
+    return jsonify({"html": normalize_editor_html(html)})
+
+
+@news_bp.route('/api/publish/save', methods=['POST'])
+def publish_save_route():
+    """편집본을 저장해 새로고침·재시작 후에도 이어서 작업할 수 있게 한다."""
+    data = request.get_json(silent=True) or {}
+    html = data.get("html")
+    if not isinstance(html, str):
+        return jsonify({"error": "html is required"}), 400
+    draft_store.save(html)
+    return jsonify({"saved": True, "saved_at": draft_store.get_saved_at()})
+
+
+@news_bp.route('/api/publish/reset', methods=['POST'])
+def publish_reset_route():
+    """편집본을 버리고 서버 생성본으로 되돌린다(편집을 망쳤을 때의 복구 경로)."""
+    draft_store.clear()
+    return jsonify({"html": _build_publish_html()})
 
 
 # Review workflow APIs
@@ -245,6 +311,32 @@ def review_page():
         current_page='review',
         categories=categories_with_meta(),
         category_names=NEWS_CATEGORIES,
+    )
+
+
+@news_bp.route('/publish')
+def publish_page():
+    """발행본 편집 페이지.
+
+    검토 화면에서 확정한 뉴스가 에디터에 채워진 상태로 열린다. 담당자는 여기서
+    형광펜·문구를 다듬은 뒤 정규화된 출력을 복사해 그룹웨어에 붙여넣는다.
+    """
+    return render_template(
+        'publish.html',
+        current_page='review',
+        initial_html=_build_publish_html(),
+        has_draft=draft_store.get() is not None,
+        saved_at=draft_store.get_saved_at(),
+        selected_count=len(store.get_selected()),
+        highlight_colors=HIGHLIGHT_COLORS,
+        text_colors=TEXT_COLORS,
+        body_font_stack=BODY_FONT_STACK,
+        body_line_height=BODY_LINE_HEIGHT,
+        font_sizes=FONT_SIZES,
+        font_size_default=FONT_SIZE_DEFAULT,
+        font_families=FONT_FAMILIES,
+        font_family_default=FONT_FAMILY_DEFAULT,
+        line_heights=LINE_HEIGHTS,
     )
 
 

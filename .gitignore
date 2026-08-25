@@ -12,8 +12,9 @@ venv/
 .flask.log
 .flask.pid
 
-# Runtime data (수집 기사 상태)
+# Runtime data (수집 기사 상태 / 발행본 편집 내용)
 data/articles.json
+data/publish_draft.json
 
 # Serena
 .serena/    
@@ -23,6 +24,9 @@ data/articles.json
 
 # vscode
 .vscode/
+
+# Claude Code (로컬 권한 설정·개발 서버 실행 설정)
+.claude/
 
 # macOS
 .DS_Store
