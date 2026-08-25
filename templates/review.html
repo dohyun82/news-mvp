@@ -41,7 +41,85 @@ spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
 background-color: #007bff; color: white; border: none; border-radius: 6px;
 cursor: pointer; font-size: 14px; font-weight: 500; transition: background-color
 0.2s; z-index: 1000; } .settings-button:hover { background-color: #0056b3; }
-.settings-button:active { background-color: #004085; } {% endblock %} {% block
+.settings-button:active { background-color: #004085; }
+
+/* 수동 추가 폼.
+   좌측 목록 컬럼(flex:1)이 좁아 폼이 찌그러지므로 컨테이너 밖 전체 폭에 둔다. */
+.manual-form {
+  /* 설정 버튼이 position:fixed 로 우상단(top:24px)에 떠 있어 첫 행을 가린다.
+     그 아래에서 시작하도록 위 여백을 준다. */
+  margin: 68px 24px 0;
+  padding: 14px 18px;
+  background-color: #fff;
+  border: 1px solid #dde1e6;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+/* 폼이 닫혀 있을 때는 목록이 원래 위치를 지키도록 열린 경우에만 좁힌다 */
+.manual-form:not([hidden]) + .news-container {
+  margin-top: 12px;
+}
+#manual-toggle-btn,
+#collect-btn,
+#reset-btn {
+  white-space: nowrap;
+}
+.manual-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.manual-row label {
+  flex: 0 0 52px;
+  font-size: 13px;
+  color: #5a6b7b;
+  font-weight: 600;
+}
+.manual-row input,
+.manual-row select {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid #c9ced6;
+  border-radius: 5px;
+  font-size: 13px;
+  font-family: inherit;
+}
+.manual-row input:focus,
+.manual-row select:focus {
+  outline: none;
+  border-color: #4a90e2;
+}
+.manual-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.manual-form button {
+  padding: 6px 14px;
+  font-size: 13px;
+}
+.manual-form button.btn-sub {
+  background-color: #fff;
+  color: #34495e;
+  border: 1px solid #c9ced6;
+}
+.manual-form button.btn-sub:hover:not(:disabled) {
+  background-color: #eef1f5;
+}
+.manual-status {
+  font-size: 12px;
+  min-height: 16px;
+  color: #6c757d;
+}
+.manual-status.error {
+  color: #c0392b;
+}
+.manual-status.ok {
+  color: #2d7a3e;
+}
+{% endblock %} {% block
 content %}
 <button class="settings-button" onclick="window.location.href='/settings'">
   설정
@@ -52,17 +130,64 @@ content %}
     <div class="loading-text" id="loading-text">처리 중...</div>
   </div>
 </div>
+  <div id="manual-form" class="manual-form" hidden>
+    <div class="manual-row">
+      <label for="manual-url">URL</label>
+      <input
+        type="url"
+        id="manual-url"
+        placeholder="https://..."
+        onkeydown="if (event.key === 'Enter') { event.preventDefault(); fetchManualPreview(); }"
+      />
+      <button type="button" class="btn-sub manual-btn" onclick="fetchManualPreview()">
+        가져오기
+      </button>
+    </div>
+    <div class="manual-row">
+      <label for="manual-title">제목</label>
+      <input
+        type="text"
+        id="manual-title"
+        placeholder="URL을 가져오면 자동으로 채워집니다 (직접 입력도 가능)"
+      />
+    </div>
+    <div class="manual-row">
+      <label for="manual-category">분류</label>
+      <select id="manual-category">
+        <option value="">지정 안 함 (미분류로 추가)</option>
+        {% for cat in categories %}
+        <option value="{{ cat.name }}">{{ cat.icon }} {{ cat.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="manual-row">
+      <label></label>
+      <span id="manual-status" class="manual-status"></span>
+    </div>
+    <div class="manual-actions">
+      <button type="button" class="btn-sub manual-btn" onclick="closeManualForm()">
+        취소
+      </button>
+      <button type="button" id="manual-submit-btn" class="manual-btn" onclick="submitManualAdd()">
+        추가
+      </button>
+    </div>
+  </div>
 <div class="news-container">
   <div class="news-section">
     <div class="section-header">
       <h2>전체 뉴스 목록</h2>
     </div>
-    <div style="margin-bottom: 12px; display: flex; gap: 8px">
+    <div style="margin-bottom: 12px; display: flex; gap: 8px; flex-wrap: wrap">
       <button id="collect-btn" onclick="collect()">뉴스 수집</button>
       <button id="reset-btn" onclick="resetCollection()" disabled>
         초기화
       </button>
+      <button id="manual-toggle-btn" class="manual-btn" onclick="toggleManualForm()">
+        + 직접 추가
+      </button>
     </div>
+
     <div
       id="all-news-list"
       style="flex: 1; overflow-y: auto; min-height: 0"
@@ -114,7 +239,7 @@ content %}
       loadingText.textContent = text;
     }
     // 모든 버튼 비활성화 (설정 버튼 제외)
-    document.querySelectorAll("button:not(.settings-button)").forEach((btn) => {
+    document.querySelectorAll("button:not(.settings-button):not(.manual-btn)").forEach((btn) => {
       btn.disabled = true;
     });
   }
@@ -647,6 +772,143 @@ content %}
       hideLoading();
     }
   }
+  // ── 수동 추가 ────────────────────────────────────────────────
+  // 자동 수집이 놓친 기사(슬랙·메일로 공유받은 링크 등)를 직접 넣는다.
+  // URL 만 붙여넣으면 서버가 제목·발행일을 뽑아 채운다.
+
+  function manualEl(id) {
+    return document.getElementById(id);
+  }
+
+  function setManualStatus(message, kind) {
+    const el = manualEl("manual-status");
+    el.textContent = message || "";
+    el.className = "manual-status" + (kind ? " " + kind : "");
+  }
+
+  function toggleManualForm() {
+    const form = manualEl("manual-form");
+    if (form.hidden) {
+      form.hidden = false;
+      // 목록을 스크롤한 상태에서 열면 폼이 화면 밖에 있을 수 있다
+      form.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      manualEl("manual-url").focus();
+    } else {
+      closeManualForm();
+    }
+  }
+
+  function closeManualForm() {
+    manualEl("manual-form").hidden = true;
+    manualEl("manual-url").value = "";
+    manualEl("manual-title").value = "";
+    manualEl("manual-category").value = "";
+    setManualStatus("");
+  }
+
+  async function fetchManualPreview() {
+    const url = manualEl("manual-url").value.trim();
+    if (!url) {
+      setManualStatus("URL을 입력해주세요.", "error");
+      return;
+    }
+    try {
+      setManualStatus("불러오는 중...");
+      const res = await fetch("/news/api/manual/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setManualStatus(data.error || "불러오지 못했습니다.", "error");
+        return;
+      }
+      if (data.duplicate) {
+        manualEl("manual-title").value = data.title || "";
+        setManualStatus("이미 목록에 있는 기사입니다: " + (data.title || url), "error");
+        return;
+      }
+
+      manualEl("manual-title").value = data.title || "";
+      manualPreviewData = {
+        description: data.description || "",
+        pub_date: data.pub_date || "",
+      };
+
+      if (data.status === "ok") {
+        const parts = [];
+        if (data.sitename) parts.push(data.sitename);
+        if (data.pub_date) parts.push(data.pub_date);
+        setManualStatus(
+          "제목을 가져왔습니다" + (parts.length ? " (" + parts.join(" · ") + ")" : ""),
+          "ok"
+        );
+      } else {
+        // 로그인·차단·JS 렌더링 등으로 못 읽는 사이트가 있다. 직접 입력하면 된다.
+        setManualStatus("제목을 자동으로 읽지 못했습니다. 직접 입력해주세요.", "error");
+        manualEl("manual-title").focus();
+      }
+    } catch (error) {
+      console.error("미리보기 중 오류:", error);
+      setManualStatus("불러오는 중 오류가 발생했습니다: " + error.message, "error");
+    }
+  }
+
+  // 미리보기에서 받은 부가 정보(요약 전 임시 설명·발행일)를 추가 시 함께 보낸다
+  let manualPreviewData = { description: "", pub_date: "" };
+
+  async function submitManualAdd() {
+    const url = manualEl("manual-url").value.trim();
+    const title = manualEl("manual-title").value.trim();
+    const category = manualEl("manual-category").value;
+
+    if (!url) {
+      setManualStatus("URL을 입력해주세요.", "error");
+      return;
+    }
+    if (!title) {
+      setManualStatus("제목을 입력해주세요. (가져오기를 누르거나 직접 입력)", "error");
+      manualEl("manual-title").focus();
+      return;
+    }
+
+    const btn = manualEl("manual-submit-btn");
+    try {
+      btn.disabled = true;
+      setManualStatus("추가 중...");
+      const res = await fetch("/news/api/manual/add", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url,
+          title,
+          category,
+          description: manualPreviewData.description,
+          pub_date: manualPreviewData.pub_date,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setManualStatus(
+          data.reason === "duplicate"
+            ? "이미 목록에 있는 기사입니다."
+            : data.error || "추가하지 못했습니다.",
+          "error"
+        );
+        return;
+      }
+      closeManualForm();
+      manualPreviewData = { description: "", pub_date: "" };
+      await refresh();
+    } catch (error) {
+      console.error("추가 중 오류:", error);
+      setManualStatus("추가 중 오류가 발생했습니다: " + error.message, "error");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   // 발행 화면으로 이동한다. 복사는 그 화면에서 정규화를 거친 뒤 이루어진다.
   // (예전에는 여기서 바로 클립보드에 넣었지만, execCommand 폴백은 deprecated 이고
   //  HTTP 사내망에서는 클립보드 API 자체가 막혀 신뢰할 수 없었다.)
