@@ -12,7 +12,12 @@ import logging
 from flask import jsonify, render_template, request
 
 from . import news_bp
-from core.categories import is_valid_category, categories_with_meta, NEWS_CATEGORIES
+from core.categories import (
+    is_valid_category,
+    categories_with_meta,
+    NEWS_CATEGORIES,
+    UNCATEGORIZED,
+)
 from core.groupware_style import (
     BODY_FONT_STACK,
     BODY_LINE_HEIGHT,
@@ -30,7 +35,10 @@ from .services import collect_news, get_keyword_settings, save_keyword_settings
 from shared.ai.openai_client import get_summary_from_openai
 from shared.integrations.clipboard import format_clipboard_text, format_clipboard_html
 from shared.integrations.html_normalizer import normalize_editor_html
-from shared.news.article_content_extractor import extract_article_content
+from shared.news.article_content_extractor import (
+    extract_article_content,
+    extract_article_preview,
+)
 
 
 # News collection API
@@ -155,6 +163,90 @@ def publish_reset_route():
     """편집본을 버리고 서버 생성본으로 되돌린다(편집을 망쳤을 때의 복구 경로)."""
     draft_store.clear()
     return jsonify({"html": _build_publish_html()})
+
+
+# 수동 추가 APIs
+_MANUAL_DESCRIPTION_MAX = 200
+
+
+def _validate_manual_url(url: str):
+    """수동 추가 URL 검증. 문제가 없으면 None, 있으면 (응답, 상태코드)."""
+    if not url:
+        return jsonify({"error": "url is required"}), 400
+    if not url.startswith(("http://", "https://")):
+        return jsonify({"error": "http/https 주소만 추가할 수 있습니다."}), 400
+    return None
+
+
+@news_bp.route('/api/manual/preview', methods=['POST'])
+def manual_preview_route():
+    """URL에서 제목·발행일을 미리 뽑아 추가 폼에 채워준다.
+
+    담당자가 손에 쥔 것은 대개 URL 하나뿐이다. 제목을 직접 옮겨 적게 하면
+    오타가 나고 원문 표기와 어긋난다. 추출에 실패해도 오류로 보지 않고
+    제목을 직접 입력할 수 있게 status만 알려준다.
+    """
+    data = request.get_json(silent=True) or {}
+    url = (data.get("url") or "").strip()
+    invalid = _validate_manual_url(url)
+    if invalid:
+        return invalid
+
+    existing = store.find_by_normalized_url(url)
+    if existing is not None:
+        return jsonify({
+            "duplicate": True,
+            "status": "duplicate",
+            "title": existing.title,
+            "url": existing.url,
+            "pub_date": existing.pub_date,
+            "sitename": "",
+            "description": "",
+        })
+
+    preview = extract_article_preview(url)
+    return jsonify({
+        "duplicate": False,
+        "status": preview.status,
+        "title": preview.title,
+        "url": url,
+        "pub_date": preview.pub_date,
+        "sitename": preview.sitename,
+        # 요약 실행 전까지 목록에 보여줄 임시 설명
+        "description": preview.text[:_MANUAL_DESCRIPTION_MAX],
+        "error": preview.error,
+    })
+
+
+@news_bp.route('/api/manual/add', methods=['POST'])
+def manual_add_route():
+    """기사를 수동으로 추가한다.
+
+    카테고리를 지정하면 발행 대상(선택됨)으로, 비우면 미분류로 들어간다.
+    """
+    data = request.get_json(silent=True) or {}
+    url = (data.get("url") or "").strip()
+    title = (data.get("title") or "").strip()
+    category = (data.get("category") or "").strip() or UNCATEGORIZED
+
+    invalid = _validate_manual_url(url)
+    if invalid:
+        return invalid
+    if not title:
+        return jsonify({"error": "제목을 입력해주세요."}), 400
+    if not is_valid_category(category):
+        return jsonify({"error": f"invalid category: {category}"}), 400
+
+    added = store.add_article({
+        "url": url,
+        "title": title,
+        "category": category,
+        "description": (data.get("description") or "")[:_MANUAL_DESCRIPTION_MAX],
+        "pub_date": (data.get("pub_date") or "").strip(),
+    })
+    if not added:
+        return jsonify({"added": False, "reason": "duplicate"}), 409
+    return jsonify({"added": True})
 
 
 # Review workflow APIs

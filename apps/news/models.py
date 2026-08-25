@@ -19,8 +19,13 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from core.categories import UNCATEGORIZED
+from modules.curation import normalize_url
 
 logger = logging.getLogger("news.store")
+
+# 기사 출처. 자동 수집분은 재수집 때 통째로 교체되지만 수동 추가분은 살아남는다.
+SOURCE_NAVER = "naver"
+SOURCE_MANUAL = "manual"
 
 # 수집/검토 상태를 보존할 JSON 파일 경로 (환경변수로 재정의 가능)
 _DEFAULT_STORE_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "articles.json"
@@ -39,6 +44,7 @@ class Article:
         description: Article description from Naver API
         pub_date: Publication date from Naver API
         original_category: Original category (for restoration when deselected)
+        source: 수집 경로(naver/manual). 기본값이 있어 기존 저장 파일도 그대로 읽힌다.
     """
     title: str
     url: str
@@ -48,6 +54,7 @@ class Article:
     description: str = ""  # 네이버 API에서 제공하는 기사 요약 정보
     pub_date: str = ""  # 네이버 API에서 제공하는 발행일
     original_category: str = ""  # 원본 카테고리 (선택 해제 시 복원용)
+    source: str = SOURCE_NAVER  # 수동 추가분은 재수집 때 보존한다
 
 
 class InMemoryStore:
@@ -90,8 +97,17 @@ class InMemoryStore:
 
     # CRUD-ish operations
     def set_articles(self, articles: List[Dict[str, str]]) -> None:
-        """Set articles from dictionary list."""
-        self._articles = [
+        """자동 수집 결과로 목록을 교체한다. 수동 추가분은 보존한다.
+
+        재수집은 자동 수집분을 새로 받아오는 동작이지, 담당자가 직접 넣은 기사를
+        지우는 동작이 아니다. 수동 추가분은 선택·요약 상태까지 그대로 두고
+        목록 앞쪽에 유지한다. 수집 결과에 같은 기사가 섞여 있으면 수동 추가분을
+        남기고 수집분을 버린다(중복 방지).
+        """
+        manual = [a for a in self._articles if a.source == SOURCE_MANUAL]
+        manual_urls = {normalize_url(a.url) for a in manual if a.url}
+
+        collected = [
             Article(
                 title=a.get("title", ""),
                 url=a.get("url", ""),
@@ -99,10 +115,68 @@ class InMemoryStore:
                 description=a.get("description", ""),  # 네이버 API description 저장
                 pub_date=a.get("pub_date", ""),  # 네이버 API 발행일 저장
                 original_category=a.get("category", UNCATEGORIZED),  # 원본 카테고리 초기화
+                source=SOURCE_NAVER,
             )
             for a in articles
+            if normalize_url(a.get("url", "")) not in manual_urls
         ]
+        self._articles = manual + collected
         self._save_to_disk()
+
+    def add_article(self, article: Dict[str, str]) -> bool:
+        """기사를 수동으로 추가한다. 이미 있는 URL이면 False.
+
+        광고성 필터(is_advertorial)는 적용하지 않는다. 자동 수집의 노이즈를
+        걸러내는 장치이고, 직접 넣는 기사는 담당자가 이미 판단한 것이다.
+        """
+        url = (article.get("url") or "").strip()
+        title = (article.get("title") or "").strip()
+        if not url or not title:
+            return False
+        if self.find_by_normalized_url(url) is not None:
+            return False
+
+        category = article.get("category") or UNCATEGORIZED
+        self._articles.insert(
+            0,
+            Article(
+                title=title,
+                url=url,
+                category=category,
+                # 카테고리를 지정했다면 발행 대상으로 넣겠다는 뜻이다
+                selected=category != UNCATEGORIZED,
+                description=article.get("description", ""),
+                pub_date=article.get("pub_date", ""),
+                # 선택 해제 시 미분류로 되돌아가도록 자동 수집분과 동일하게 둔다
+                original_category=UNCATEGORIZED,
+                source=SOURCE_MANUAL,
+            ),
+        )
+        self._save_to_disk()
+        return True
+
+    def clear(self) -> None:
+        """모든 기사를 비운다(수동 추가분 포함).
+
+        set_articles([]) 는 수동 추가분을 남기므로 '전부 지우기'에는 쓸 수 없다.
+        검토 화면의 초기화처럼 정말 처음부터 다시 시작할 때 쓴다.
+        """
+        self._articles = []
+        self._save_to_disk()
+
+    def find_by_normalized_url(self, url: str) -> Optional[Article]:
+        """정규화한 URL로 기사를 찾는다(중복 판정용).
+
+        get_article_by_url 은 정확히 일치할 때만 찾는다. 사람이 붙여넣는 URL 은
+        추적 파라미터나 www 유무가 달라지기 쉬워 정규화 비교가 필요하다.
+        """
+        target = normalize_url(url)
+        if not target:
+            return None
+        for a in self._articles:
+            if normalize_url(a.url) == target:
+                return a
+        return None
 
     def list_articles(self) -> List[Dict[str, str]]:
         """List all articles as dictionaries."""
@@ -116,6 +190,7 @@ class InMemoryStore:
                 "description": a.description,
                 "pub_date": a.pub_date,
                 "original_category": a.original_category,
+                "source": a.source,
             }
             for a in self._articles
         ]
@@ -192,4 +267,4 @@ class InMemoryStore:
 # Global store instance
 store = InMemoryStore()
 
-__all__ = ["Article", "InMemoryStore", "store"]
+__all__ = ["Article", "InMemoryStore", "store", "SOURCE_NAVER", "SOURCE_MANUAL"]
