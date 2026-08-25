@@ -1,0 +1,449 @@
+{% extends "base.html" %} {% block title %}발행본 편집 - NewsBot{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="/static/vendor/quill/quill.snow.css" />
+{% endblock %}
+
+{% block extra_styles %}
+/* 발행본 편집 페이지 전용 스타일 */
+.content-wrapper {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.publish-container {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  margin: 24px;
+  gap: 12px;
+}
+.publish-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.btn-secondary {
+  background-color: #fff;
+  color: #34495e;
+  border: 1px solid #c9ced6;
+}
+.btn-secondary:hover:not(:disabled) {
+  background-color: #eef1f5;
+}
+.back-link {
+  color: #34495e;
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+}
+.back-link:hover {
+  text-decoration: underline;
+}
+.save-status {
+  font-size: 12px;
+  color: #6c757d;
+  margin-right: 4px;
+}
+.save-status.dirty {
+  color: #b45309;
+  font-weight: 600;
+}
+
+/* 좌우 2단 */
+.publish-panes {
+  display: flex;
+  gap: 16px;
+  flex: 1;
+  min-height: 0;
+}
+.publish-pane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: white;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  overflow: hidden;
+}
+.pane-head {
+  padding: 10px 16px;
+  border-bottom: 1px solid #e6e9ed;
+  font-size: 14px;
+  font-weight: 600;
+  color: #333;
+}
+
+/* 편집 영역 */
+#editor-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+#editor-wrap .ql-container {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* 편집·미리보기를 그룹웨어 에디터 기본값에 맞춰 실제 게시물과 비슷하게 보이게 한다.
+   (글꼴은 화면 표시용일 뿐, 생성하는 HTML 에는 넣지 않는다 — 게시판 기본값이라
+    실제 게시물에도 인라인 스타일이 없다) */
+#editor-wrap .ql-editor,
+#preview {
+  font-family: {{ body_font_stack | safe }};
+  font-size: 11pt;
+  line-height: {{ body_line_height }};
+}
+/* 커스텀 툴바 버튼 — Quill 이 아이콘을 넣어주지 않으므로 직접 채운다 */
+#editor-wrap .ql-undo::after {
+  content: "↶";
+  font-size: 15px;
+}
+#editor-wrap .ql-redo::after {
+  content: "↷";
+  font-size: 15px;
+}
+#editor-wrap .ql-toolbar {
+  border-left: 0;
+  border-right: 0;
+}
+#editor-wrap .ql-container.ql-snow {
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+/* 출력 영역 */
+.tabs {
+  display: flex;
+  border-bottom: 1px solid #e6e9ed;
+}
+.tab {
+  padding: 8px 18px;
+  font-size: 13px;
+  cursor: pointer;
+  border-right: 1px solid #e6e9ed;
+  color: #5a6b7b;
+}
+.tab.active {
+  background-color: #eef4ff;
+  font-weight: 600;
+  color: #1b4b91;
+}
+#preview {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px;
+  font-size: 14px;
+  line-height: 1.7;
+}
+#preview h3 {
+  margin: 18px 0 10px;
+}
+#preview hr {
+  border: 0;
+  border-top: 1px solid #e0e0e0;
+  margin: 22px 0;
+}
+#preview ul {
+  padding-left: 22px;
+}
+#source {
+  display: none;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  padding: 16px 20px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  resize: none;
+  overflow-y: auto;
+}
+.pane-hint {
+  padding: 10px 16px;
+  border-top: 1px solid #e6e9ed;
+  font-size: 12px;
+  color: #6c757d;
+  line-height: 1.7;
+  margin: 0;
+}
+.pane-hint code {
+  background-color: #f0f2f5;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+.empty-notice {
+  background-color: #fff8e6;
+  border: 1px solid #f0d9a0;
+  border-radius: 6px;
+  padding: 12px 16px;
+  font-size: 13px;
+  color: #8a6100;
+}
+{% endblock %}
+
+{% block content %}
+<div class="publish-container">
+  {% if selected_count == 0 and not has_draft %}
+  <div class="empty-notice">
+    선택된 뉴스가 없습니다.
+    <a href="/news/review">검토 화면</a>에서 발행할 뉴스를 먼저 선택해주세요.
+  </div>
+  {% endif %}
+
+  <div class="publish-toolbar">
+    <a class="back-link" href="/news/review">← 검토로 돌아가기</a>
+    <div class="toolbar-right">
+      <span class="save-status" id="save-status"></span>
+      <button class="btn-secondary" id="reset-btn" onclick="resetDraft()">
+        원본으로 초기화
+      </button>
+      <button class="btn-secondary" id="save-btn" onclick="saveDraft()">저장</button>
+      <button id="convert-btn" onclick="convertAndSelect()">
+        복사용으로 변환 후 선택
+      </button>
+    </div>
+  </div>
+
+  <div class="publish-panes">
+    <section class="publish-pane">
+      <div class="pane-head">편집</div>
+      <div id="editor-wrap"><div id="editor"></div></div>
+    </section>
+
+    <section class="publish-pane">
+      <div class="pane-head">발행 출력</div>
+      <div class="tabs">
+        <div class="tab active" id="tab-preview" onclick="showTab('preview')">
+          미리보기
+        </div>
+        <div class="tab" id="tab-source" onclick="showTab('source')">HTML 소스</div>
+      </div>
+      <div id="preview"></div>
+      <textarea id="source" readonly spellcheck="false"></textarea>
+      <p class="pane-hint">
+        <strong>미리보기</strong> 탭 → 그룹웨어 <code>편집</code> 탭에 붙여넣기<br />
+        <strong>HTML 소스</strong> 탭 → 그룹웨어 <code>HTML</code> 탭에 붙여넣기<br />
+        변환 후 선택 상태에서 <code>Ctrl+C</code>(Mac은 <code>⌘+C</code>)로 복사하세요.
+      </p>
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="/static/vendor/quill/quill.js"></script>
+<script>
+  // 서버가 만든 발행본(또는 저장된 편집본). tojson 이 이스케이프를 처리한다.
+  const INITIAL_HTML = {{ initial_html | tojson }};
+  const HAS_DRAFT = {{ has_draft | tojson }};
+  const SAVED_AT = {{ saved_at | tojson }};
+
+  // 형광펜·글자색 팔레트. 첫 번째 형광펜 색이 그룹웨어 게시물에서 확보한
+  // 실측값이다. (SSOT: core/groupware_style.py)
+  const HIGHLIGHT_COLORS = {{ highlight_colors | tojson }};
+  const TEXT_COLORS = {{ text_colors | tojson }};
+
+  const quill = new Quill("#editor", {
+    theme: "snow",
+    modules: {
+      toolbar: {
+        container: [
+          // false 를 끝에 넣으면 팔레트에 '해제' 항목이 생긴다
+          [{ background: HIGHLIGHT_COLORS.concat([false]) }],
+          [{ color: TEXT_COLORS.concat([false]) }],
+          ["bold", "italic", "underline", "strike"],
+          ["link"],
+          [{ list: "bullet" }, { list: "ordered" }, { indent: "-1" }, { indent: "+1" }],
+          ["clean"],
+          ["undo", "redo"],
+        ],
+        handlers: {
+          // Quill 은 undo/redo 툴바 버튼을 기본 제공하지 않는다.
+          // 화살표 함수를 쓰면 this 가 툴바 모듈을 가리키지 않으므로 일반 함수로 둔다.
+          undo: function () {
+            this.quill.history.undo();
+          },
+          redo: function () {
+            this.quill.history.redo();
+          },
+        },
+      },
+      history: { userOnly: true },
+    },
+    // 툴바에 없어도 허용해야 하는 포맷. header 를 빼면 서버가 넣은
+    // <h3> 카테고리 헤더가 사라진다.
+    formats: [
+      "background",
+      "color",
+      "bold",
+      "italic",
+      "underline",
+      "strike",
+      "link",
+      "list",
+      "indent",
+      "header",
+    ],
+    placeholder: "발행할 내용이 없습니다.",
+  });
+
+  let isDirty = false;
+
+  function setStatus(text, dirty) {
+    const el = document.getElementById("save-status");
+    el.textContent = text;
+    el.classList.toggle("dirty", !!dirty);
+  }
+
+  function markDirty() {
+    isDirty = true;
+    setStatus("저장되지 않은 변경사항", true);
+  }
+
+  function setBusy(busy) {
+    ["save-btn", "reset-btn", "convert-btn"].forEach((id) => {
+      document.getElementById(id).disabled = busy;
+    });
+  }
+
+  quill.on("text-change", (delta, oldDelta, source) => {
+    if (source === "user") markDirty();
+  });
+
+  // 편집 내용을 날리는 사고를 막는다(저장은 수동이므로).
+  window.addEventListener("beforeunload", (e) => {
+    if (!isDirty) return;
+    e.preventDefault();
+    e.returnValue = "";
+  });
+
+  async function convertAndSelect() {
+    try {
+      setBusy(true);
+      const res = await fetch("/news/api/publish/normalize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ html: quill.root.innerHTML }),
+      });
+      if (!res.ok) throw new Error("변환 실패 (" + res.status + ")");
+      const data = await res.json();
+      const html = data.html || "";
+      document.getElementById("preview").innerHTML = html;
+      document.getElementById("source").value = html;
+      selectOutput();
+    } catch (error) {
+      console.error("변환 중 오류:", error);
+      alert("변환 중 오류가 발생했습니다: " + error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /**
+   * 출력 영역을 선택 상태로 만든다. 실제 복사는 사용자의 Ctrl+C 가 한다.
+   * Selection API 는 Secure Context 를 요구하지 않아 HTTP 사내망에서도 동작한다.
+   */
+  function selectOutput() {
+    const sourceEl = document.getElementById("source");
+    if (sourceEl.style.display !== "none" && sourceEl.style.display !== "") {
+      sourceEl.focus();
+      sourceEl.select();
+      setStatus("HTML 소스 선택됨 — Ctrl+C 로 복사하세요.", false);
+      return;
+    }
+    const preview = document.getElementById("preview");
+    if (!preview.innerHTML.trim()) return;
+    const range = document.createRange();
+    range.selectNodeContents(preview);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    setStatus("미리보기 선택됨 — Ctrl+C 로 복사하세요.", false);
+  }
+
+  function showTab(name) {
+    const isPreview = name === "preview";
+    document.getElementById("preview").style.display = isPreview ? "block" : "none";
+    document.getElementById("source").style.display = isPreview ? "none" : "block";
+    document.getElementById("tab-preview").classList.toggle("active", isPreview);
+    document.getElementById("tab-source").classList.toggle("active", !isPreview);
+  }
+
+  async function saveDraft() {
+    try {
+      setBusy(true);
+      const res = await fetch("/news/api/publish/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ html: quill.root.innerHTML }),
+      });
+      if (!res.ok) throw new Error("저장 실패 (" + res.status + ")");
+      const data = await res.json();
+      isDirty = false;
+      setStatus("저장됨 " + formatSavedAt(data.saved_at), false);
+    } catch (error) {
+      console.error("저장 중 오류:", error);
+      alert("저장 중 오류가 발생했습니다: " + error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resetDraft() {
+    const ok = confirm(
+      "편집한 내용을 버리고 검토 화면의 최신 뉴스로 다시 만듭니다.\n계속할까요?"
+    );
+    if (!ok) return;
+    try {
+      setBusy(true);
+      const res = await fetch("/news/api/publish/reset", { method: "POST" });
+      if (!res.ok) throw new Error("초기화 실패 (" + res.status + ")");
+      const data = await res.json();
+      loadIntoEditor(data.html || "");
+      document.getElementById("preview").innerHTML = "";
+      document.getElementById("source").value = "";
+      isDirty = false;
+      setStatus("원본으로 되돌렸습니다.", false);
+    } catch (error) {
+      console.error("초기화 중 오류:", error);
+      alert("초기화 중 오류가 발생했습니다: " + error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function loadIntoEditor(html) {
+    quill.setContents([]);
+    if (html) quill.clipboard.dangerouslyPasteHTML(html);
+  }
+
+  function formatSavedAt(iso) {
+    if (!iso) return "";
+    return "(" + iso.replace("T", " ") + ")";
+  }
+
+  // 초기 로드
+  loadIntoEditor(INITIAL_HTML);
+  setStatus(
+    HAS_DRAFT ? "저장된 편집본을 불러왔습니다 " + formatSavedAt(SAVED_AT) : "",
+    false
+  );
+</script>
+{% endblock %}

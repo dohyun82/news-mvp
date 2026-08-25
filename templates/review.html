@@ -77,8 +77,8 @@ content %}
       <button id="summarize-all-btn" onclick="summarizeAll()" disabled>
         뉴스 요약
       </button>
-      <button id="copy-btn" onclick="copyToClipboard()" disabled>
-        복사하기
+      <button id="publish-btn" onclick="goToPublish()" disabled>
+        발행본 만들기
       </button>
     </div>
     <div id="selected-news-list" class="selected-news-container">
@@ -233,10 +233,10 @@ content %}
       summarizeBtn.disabled = !hasUnsummarized || selectedNews.length === 0;
     }
 
-    // 복사 버튼: 선택된 뉴스가 있을 때 활성화 (요약 여부 무관)
-    const copyBtn = document.getElementById("copy-btn");
-    if (copyBtn) {
-      copyBtn.disabled = selectedNews.length === 0;
+    // 발행본 버튼: 선택된 뉴스가 있을 때 활성화 (요약 여부 무관)
+    const publishBtn = document.getElementById("publish-btn");
+    if (publishBtn) {
+      publishBtn.disabled = selectedNews.length === 0;
     }
   }
 
@@ -647,79 +647,12 @@ content %}
       hideLoading();
     }
   }
-  async function copyToClipboard() {
-    if (isLoading) return; // 이미 로딩 중이면 중복 호출 방지
-    try {
-      showLoading("복사 준비 중...");
-      const res = await fetch("/news/api/clipboard");
-      const data = await res.json();
-      const plain = data.plain || "";
-      const html = data.html || "";
-
-      // 1차: 클립보드 API (HTTPS/localhost에서 동작, plain+html 모두 복사)
-      let copied = false;
-      try {
-        if (navigator.clipboard && window.ClipboardItem) {
-          await navigator.clipboard.write([
-            new ClipboardItem({
-              "text/plain": new Blob([plain], { type: "text/plain" }),
-              "text/html": new Blob([html], { type: "text/html" }),
-            }),
-          ]);
-          copied = true;
-        } else if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(plain);
-          copied = true;
-        }
-      } catch (e) {
-        console.warn("clipboard API 실패, execCommand로 재시도:", e);
-      }
-
-      // 2차: 클립보드 API가 막힌 환경(HTTP 등) 폴백 — 서식(HTML) 유지하며 복사
-      if (!copied) {
-        copied = fallbackCopy(html, plain);
-      }
-
-      alert(
-        copied
-          ? "복사되었습니다. 그룹웨어 게시판에 붙여넣으세요."
-          : "복사에 실패했습니다. 다시 시도해주세요."
-      );
-    } catch (error) {
-      console.error("복사 준비 중 오류:", error);
-      alert("복사 준비 중 오류가 발생했습니다: " + error.message);
-    } finally {
-      hideLoading();
-    }
-  }
-
-  // 클립보드 API 미지원/차단 환경(HTTP 등) 폴백 (화면에 노출하지 않음).
-  // copy 이벤트를 가로채 순수 HTML을 그대로 주입한다.
-  // (contenteditable 방식은 페이지 CSS의 배경색 등이 inline으로 섞여 들어가므로 사용하지 않음)
-  function fallbackCopy(html, text) {
-    let ok = false;
-    const onCopy = (e) => {
-      e.preventDefault();
-      e.clipboardData.setData("text/html", html);
-      e.clipboardData.setData("text/plain", text);
-    };
-    document.addEventListener("copy", onCopy);
-    try {
-      // execCommand('copy')를 트리거하기 위한 임시 선택 영역 (실제 데이터는 onCopy가 주입)
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.style.position = "fixed";
-      ta.style.left = "-9999px";
-      document.body.appendChild(ta);
-      ta.focus();
-      ta.select();
-      ok = document.execCommand("copy");
-      document.body.removeChild(ta);
-    } catch (e) {
-      ok = false;
-    }
-    document.removeEventListener("copy", onCopy);
-    return ok;
+  // 발행 화면으로 이동한다. 복사는 그 화면에서 정규화를 거친 뒤 이루어진다.
+  // (예전에는 여기서 바로 클립보드에 넣었지만, execCommand 폴백은 deprecated 이고
+  //  HTTP 사내망에서는 클립보드 API 자체가 막혀 신뢰할 수 없었다.)
+  function goToPublish() {
+    if (isLoading) return;
+    window.location.href = "/news/publish";
   }
   // 드롭 존 이벤트 설정
   document.addEventListener("DOMContentLoaded", async function () {
