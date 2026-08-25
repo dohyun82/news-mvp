@@ -97,6 +97,23 @@ class TestListRebuild(unittest.TestCase):
         self.assertEqual(0, invalid_nesting_count(out))
         self.assertIn("깊은 들여쓰기", out)
 
+    def test_list_item_style_survives_rebuild(self):
+        """목록 재구성 과정에서 항목에 걸린 서식(줄간격 등)이 사라지면 안 된다."""
+        html = (
+            '<ol><li data-list="bullet" style="line-height: 160%;">항목</li></ol>'
+        )
+        out = normalize_editor_html(html, footer="")
+        self.assertIn("line-height: 160%", out)
+        self.assertIn("항목", out)
+
+    def test_nested_list_item_style_survives_rebuild(self):
+        html = (
+            '<ol><li data-list="bullet">제목</li>'
+            '<li data-list="bullet" class="ql-indent-1" style="line-height: 160%;">요약</li></ol>'
+        )
+        out = normalize_editor_html(html, footer="")
+        self.assertIn("line-height: 160%", out)
+
     def test_already_nested_list_preserved(self):
         """에디터를 거치지 않은 서버 생성 HTML(이미 중첩)도 그대로 유지된다."""
         html = "<ul><li>제목<ul><li>요약</li></ul></li></ul>"
@@ -134,6 +151,25 @@ class TestFormatPreservation(unittest.TestCase):
         self.assertIn("<u>밑줄</u>", out)
         self.assertIn("<em>기울임</em>", out)
         self.assertIn("<s>취소선</s>", out)
+
+    def test_font_size_family_and_line_height_preserved(self):
+        """편집 화면의 글자 크기·글꼴·줄간격은 inline style 로 나가야 살아남는다.
+
+        Quill 기본 size/font 포맷은 클래스 기반이라 정규화가 클래스를 지우면
+        사라진다. 발행 화면에서 style attributor 로 바꿔 등록한 이유다.
+        """
+        html = (
+            '<p style="line-height: 160%;">'
+            '<span style="font-size: 14pt; font-family: Noto Sans;">본문</span></p>'
+        )
+        out = normalize_editor_html(html, footer="")
+        self.assertIn("font-size: 14pt", out)
+        self.assertIn("font-family", out)
+        self.assertIn("line-height: 160%", out)
+
+    def test_header_style_preserved(self):
+        out = normalize_editor_html('<h3 style="line-height: 160%;">헤더</h3>', footer="")
+        self.assertIn("line-height: 160%", out)
 
     def test_text_color_preserved(self):
         html = '<p><span style="color: rgb(192, 0, 0);">빨강</span></p>'

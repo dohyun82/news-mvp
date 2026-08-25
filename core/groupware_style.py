@@ -31,6 +31,22 @@ BODY_SPAN_STYLE = "font-size: 11pt;"
 BODY_FONT_STACK = '"Noto Sans KR", "Noto Sans", "Malgun Gothic", system-ui, sans-serif'
 BODY_LINE_HEIGHT = "140%"
 
+# ── 편집 화면 텍스트 옵션 ──────────────────────────────────────────────
+# Quill 기본 size/font 포맷은 클래스 기반(ql-size-large 등)이라 정규화가
+# 클래스를 지우면 서식이 사라진다. 발행 화면에서 style attributor 로 바꿔
+# 등록하므로 값은 CSS 에 그대로 들어갈 수 있는 형태여야 한다.
+
+# 글자 크기. 그룹웨어 기본은 10pt 이고 담당자는 본문을 11pt 로 쓴다.
+FONT_SIZES: List[str] = ["9pt", "10pt", "11pt", "12pt", "14pt", "16pt", "18pt"]
+FONT_SIZE_DEFAULT = "11pt"
+
+# 글꼴. 그룹웨어 에디터 기본값이 Noto Sans 다.
+FONT_FAMILIES: List[str] = ["Noto Sans", "맑은 고딕", "돋움", "굴림", "바탕", "Arial"]
+FONT_FAMILY_DEFAULT = "Noto Sans"
+
+# 줄간격. 그룹웨어 기본값은 140%(BODY_LINE_HEIGHT).
+LINE_HEIGHTS: List[str] = ["100%", "115%", "140%", "160%", "200%"]
+
 # 형광펜(강조) 배경색. 확보한 게시물에는 이 한 가지 색만 쓰였다.
 HIGHLIGHT_PRIMARY = "#FFF2CC"  # rgb(255, 242, 204)
 
@@ -71,6 +87,11 @@ __all__ = [
     "BODY_SPAN_STYLE",
     "BODY_FONT_STACK",
     "BODY_LINE_HEIGHT",
+    "FONT_SIZES",
+    "FONT_SIZE_DEFAULT",
+    "FONT_FAMILIES",
+    "FONT_FAMILY_DEFAULT",
+    "LINE_HEIGHTS",
     "HIGHLIGHT_PRIMARY",
     "HIGHLIGHT_COLORS",
     "TEXT_COLORS",

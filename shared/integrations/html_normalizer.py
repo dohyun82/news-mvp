@@ -44,6 +44,7 @@ ALLOWED_ATTRS: Dict[str, FrozenSet[str]] = {
     "span": frozenset({"style"}),
     "li": frozenset({"style"}),
     "p": frozenset({"style"}),
+    "h3": frozenset({"style"}),  # 카테고리 헤더에도 크기·줄간격을 줄 수 있다
     "hr": frozenset({"style"}),
 }
 
@@ -98,6 +99,11 @@ def _rebuild_list(src: HtmlElement) -> Optional[HtmlElement]:
             stack.append((parent_level + 1, nested))
 
         new_li = new_root.makeelement("li", {})
+        # 항목에 걸린 inline style(줄간격 등)을 새 li 로 옮긴다.
+        # 옮기지 않으면 목록을 재구성하는 과정에서 서식이 조용히 사라진다.
+        li_style = li.get("style")
+        if li_style:
+            new_li.set("style", li_style)
         new_li.text = li.text
         for child in li:
             new_li.append(copy.deepcopy(child))

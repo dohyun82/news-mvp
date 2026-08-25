@@ -12,7 +12,11 @@ from app import app
 from apps.news.draft_store import DraftStore, draft_store
 from apps.news.models import store
 from core.categories import CLIPBOARD_FOOTER
-from core.groupware_style import BODY_FONT_STACK, HIGHLIGHT_PRIMARY
+from core.groupware_style import (
+    BODY_FONT_STACK,
+    FONT_SIZE_DEFAULT,
+    HIGHLIGHT_PRIMARY,
+)
 
 
 class TestDraftStore(unittest.TestCase):
@@ -128,6 +132,14 @@ class TestPublishRoutes(unittest.TestCase):
         self.assertIn(HIGHLIGHT_PRIMARY, html)
         self.assertIn("const HIGHLIGHT_COLORS", html)
         self.assertIn("const TEXT_COLORS", html)
+
+    def test_page_injects_text_options(self):
+        """글자 크기·글꼴·줄간격 옵션이 서버 상수에서 주입된다."""
+        html = self.client.get("/news/publish").get_data(as_text=True)
+        self.assertIn("const FONT_SIZES", html)
+        self.assertIn("const FONT_FAMILIES", html)
+        self.assertIn("const LINE_HEIGHTS", html)
+        self.assertIn(FONT_SIZE_DEFAULT, html)
 
     def test_page_matches_groupware_font(self):
         """편집·미리보기를 그룹웨어 기본 글꼴/줄간격에 맞춘다(화면 표시용)."""

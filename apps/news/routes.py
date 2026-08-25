@@ -16,7 +16,12 @@ from core.categories import is_valid_category, categories_with_meta, NEWS_CATEGO
 from core.groupware_style import (
     BODY_FONT_STACK,
     BODY_LINE_HEIGHT,
+    FONT_FAMILIES,
+    FONT_FAMILY_DEFAULT,
+    FONT_SIZE_DEFAULT,
+    FONT_SIZES,
     HIGHLIGHT_COLORS,
+    LINE_HEIGHTS,
     TEXT_COLORS,
 )
 from .draft_store import draft_store
@@ -327,6 +332,11 @@ def publish_page():
         text_colors=TEXT_COLORS,
         body_font_stack=BODY_FONT_STACK,
         body_line_height=BODY_LINE_HEIGHT,
+        font_sizes=FONT_SIZES,
+        font_size_default=FONT_SIZE_DEFAULT,
+        font_families=FONT_FAMILIES,
+        font_family_default=FONT_FAMILY_DEFAULT,
+        line_heights=LINE_HEIGHTS,
     )
 
 
